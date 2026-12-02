@@ -67,6 +67,21 @@ jobs:
             echo "::error::ALIYUN_REGISTRY must be a bare registry host like registry.cn-hangzhou.aliyuncs.com, without scheme or path"
             exit 1
         fi
+        echo "ALIYUN_REGISTRY length: ${#ALIYUN_REGISTRY}"
+        case "$ALIYUN_REGISTRY" in
+            registry.cn-beijing.aliyuncs.com) echo "ALIYUN_REGISTRY region: cn-beijing" ;;
+            registry.cn-hangzhou.aliyuncs.com) echo "ALIYUN_REGISTRY region: cn-hangzhou" ;;
+            *) echo "ALIYUN_REGISTRY region: unrecognized" ;;
+        esac
+        echo "ALIYUN_REGISTRY_USER length: ${#ALIYUN_REGISTRY_USER}"
+        echo "ALIYUN_REGISTRY_PASSWORD length: ${#ALIYUN_REGISTRY_PASSWORD}"
+        for value_name in ALIYUN_REGISTRY ALIYUN_REGISTRY_USER ALIYUN_REGISTRY_PASSWORD; do
+            if [[ "${!value_name}" =~ [[:space:]] ]]; then
+                echo "$value_name contains whitespace"
+            else
+                echo "$value_name has no whitespace"
+            fi
+        done
         printf '%s' "$ALIYUN_REGISTRY_PASSWORD" | docker login --username "$ALIYUN_REGISTRY_USER" --password-stdin "$ALIYUN_REGISTRY"
         # 数据预处理,判断镜像是否重名
         declare -A duplicate_images
