@@ -13,6 +13,9 @@ env:
   ALIYUN_NAME_SPACE: "${{ secrets.ALIYUN_NAME_SPACE }}"
   ALIYUN_REGISTRY_USER: "${{ secrets.ALIYUN_REGISTRY_USER }}"
   ALIYUN_REGISTRY_PASSWORD: "${{ secrets.ALIYUN_REGISTRY_PASSWORD }}"
+  # 可选: 配置后解除 Docker Hub 匿名拉取限流(toomanyrequests)
+  DOCKERHUB_USERNAME: "${{ secrets.DOCKERHUB_USERNAME }}"
+  DOCKERHUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}"
 
 jobs:
 
@@ -77,6 +80,19 @@ jobs:
         syncer_log="$tmp_dir/image-syncer.log"
         # 用环境变量引用用户名/密码，避免明文写入配置文件
         printf '"%s":\n  username: "${ALIYUN_REGISTRY_USER}"\n  password: "${ALIYUN_REGISTRY_PASSWORD}"\n' "$ALIYUN_REGISTRY" > "$auth_file"
+        # 可选: Docker Hub 认证(用户名 + Personal Access Token)，用于解除匿名限流
+        if [[ -n "${DOCKERHUB_USERNAME:-}" && -n "${DOCKERHUB_TOKEN:-}" ]]; then
+            export DOCKERHUB_USERNAME DOCKERHUB_TOKEN
+            for reg in docker.io registry-1.docker.io docker.getcollate.io; do
+                printf '"%s":\n  username: "${DOCKERHUB_USERNAME}"\n  password: "${DOCKERHUB_TOKEN}"\n' "$reg" >> "$auth_file"
+            done
+            echo "Docker Hub auth enabled"
+        elif [[ -n "${DOCKERHUB_USERNAME:-}" || -n "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::DOCKERHUB_USERNAME 和 DOCKERHUB_TOKEN 必须同时设置"
+            exit 1
+        else
+            echo "Docker Hub auth not configured (anonymous; may hit rate limits)"
+        fi
 
         # 解析一行: [--platform=<os/arch>] <image> [<已同步的最终镜像名>]
         # 结果写入全局变量: LINE_TRIMMED LINE_PLATFORM LINE_IMAGE LINE_RECORD NONFLAG_COUNT LINE_OK

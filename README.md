@@ -39,6 +39,12 @@ Fork本项目<br>
 ALIYUN_NAME_SPACE,ALIYUN_REGISTRY_USER，ALIYUN_REGISTRY_PASSWORD，ALIYUN_REGISTRY<br>
 配置成环境变量
 
+### （可选）Docker Hub 认证
+Docker Hub 对匿名拉取有频率限制，超过会报 `toomanyrequests`（`docker.getcollate.io` 背后也是 Docker Hub）。
+如需同步 Docker Hub / docker.getcollate.io 的镜像，建议再加两个仓库 Secret：
+- `DOCKERHUB_USERNAME`：Docker Hub 用户名
+- `DOCKERHUB_TOKEN`：Docker Hub 的 Personal Access Token（只读权限即可）
+
 ### 添加镜像
 打开images.txt文件，添加你想要的镜像 
 可以加tag，也可以不用(默认latest)<br>
