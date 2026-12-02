@@ -3,6 +3,7 @@
 使用Github Action将国外的Docker镜像转存到阿里云私有仓库，供国内服务器使用，免费易用<br>
 - 支持DockerHub, gcr.io, k8s.io, ghcr.io等任意仓库<br>
 - 支持最大40GB的大型镜像<br>
+- 使用阿里云 image-syncer 做仓库间直接复制，不落地本地 Docker 镜像，无需 Docker daemon/大磁盘<br>
 - 使用阿里云的官方线路，速度快<br>
 
 视频教程：https://www.bilibili.com/video/BV1Zn4y19743/
@@ -61,8 +62,9 @@ shrimp-images 即 ALIYUN_NAME_SPACE(阿里云命名空间)<br>
 alpine 即 阿里云中显示的镜像名<br>
 
 ### 多架构
-需要在images.txt中用 --platform=xxxxx手动指定镜像架构
---platform 只影响拉取的架构，不会再改变镜像名字
+需要在images.txt中用 --platform=xxxxx指定镜像架构
+指定后只同步该架构（image-syncer 的 --os/--arch 过滤）；不指定时同步源镜像的全部架构
+--platform 不会改变镜像名字
 
 ### 镜像命名
 所有镜像都推送到同一个 ALIYUN_NAME_SPACE 命名空间下。

@@ -17,59 +17,26 @@ env:
 jobs:
 
   build:
-    name: Pull
+    name: Sync
     runs-on: ubuntu-latest
     steps:
-    - name: Report and clean disk before maximize
-      run: |
-        echo "Before freeing up disk space"
-        echo "=============================================================================="
-        df -hT
-        echo "=============================================================================="
-        echo "Top-level disk usage under /:"
-        sudo du -xhd1 / 2>/dev/null | sort -h | tail -20 || true
-        echo "Top-level disk usage under /home/runner:"
-        sudo du -xhd1 /home/runner 2>/dev/null | sort -h | tail -20 || true
-        echo "Cleaning safe caches..."
-        sudo journalctl --vacuum-size=50M 2>/dev/null || true
-        sudo apt-get clean 2>/dev/null || true
-        sudo docker image prune --all --force 2>/dev/null || true
-        echo "=============================================================================="
-        df -hT
-        echo "=============================================================================="
-
-    # 增加可用磁盘空间
-    - name: Maximize build space
-      uses: easimon/maximize-build-space@master
-      with:
-
-        # root 盘只为 runner 自身日志/临时文件预留 10GB（docker 镜像在 buildlv 上）
-        root-reserve-mb: 10240
-        swap-size-mb: 128
-        remove-dotnet: 'true'
-        remove-haskell: 'true'
-        # 如果空间还是不够用，可以把以下开启，清理出更多空间
-        # remove-android: 'true'
-        # remove-codeql: 'true'
-        build-mount-path: '/var/lib/docker/'
-
-    - name: Restart docker
-      run: sudo service docker restart
-
-    - name: Free up disk space complete
-      run: |
-        echo "Free up disk space complete"
-        echo "=============================================================================="
-        df -hT
-        echo "=============================================================================="
-
     - name: Checkout Code
       uses: actions/checkout@v7
 
-    - name: Docker Setup Buildx
-      uses: docker/setup-buildx-action@v4
+    - name: Install image-syncer
+      run: |
+        set -euo pipefail
+        version="v1.5.5"
+        tmp="$(mktemp -d)"
+        curl -fsSL --retry 5 -o "$tmp/image-syncer.tar.gz" \
+          "https://github.com/AliyunContainerService/image-syncer/releases/download/${version}/image-syncer-${version}-linux-amd64.tar.gz"
+        tar -xzf "$tmp/image-syncer.tar.gz" -C "$tmp"
+        bin="$(find "$tmp" -type f -name image-syncer | head -n 1)"
+        sudo install -m 0755 "$bin" /usr/local/bin/image-syncer
+        image-syncer --help >/dev/null
+        echo "image-syncer ${version} installed"
 
-    - name: Build and push image Aliyun
+    - name: Sync images to Aliyun
       run: |
         for secret_name in ALIYUN_REGISTRY ALIYUN_NAME_SPACE ALIYUN_REGISTRY_USER ALIYUN_REGISTRY_PASSWORD; do
             if [ -z "${!secret_name}" ]; then
@@ -87,6 +54,7 @@ jobs:
         ALIYUN_REGISTRY_USER="$(trim "$ALIYUN_REGISTRY_USER")"
         ALIYUN_REGISTRY_PASSWORD="$(trim "$ALIYUN_REGISTRY_PASSWORD")"
         ALIYUN_NAME_SPACE="$(trim "$ALIYUN_NAME_SPACE")"
+        export ALIYUN_REGISTRY_USER ALIYUN_REGISTRY_PASSWORD
         if [[ "$ALIYUN_REGISTRY" == *"://"* || "$ALIYUN_REGISTRY" == */* ]]; then
             echo "::error::ALIYUN_REGISTRY must be a bare registry host like registry.cn-hangzhou.aliyuncs.com, without scheme or path"
             exit 1
@@ -102,9 +70,15 @@ jobs:
         esac
         echo "ALIYUN_REGISTRY_USER length: ${#ALIYUN_REGISTRY_USER}"
         echo "ALIYUN_REGISTRY_PASSWORD length: ${#ALIYUN_REGISTRY_PASSWORD}"
-        printf '%s' "$ALIYUN_REGISTRY_PASSWORD" | docker login --username "$ALIYUN_REGISTRY_USER" --password-stdin "$ALIYUN_REGISTRY"
 
-        # 解析一行的格式: [--platform=<os/arch>] <image> [<已同步的最终镜像名>]
+        tmp_dir="$(mktemp -d)"
+        auth_file="$tmp_dir/auth.yaml"
+        line_images="$tmp_dir/images.yaml"
+        syncer_log="$tmp_dir/image-syncer.log"
+        # 用环境变量引用用户名/密码，避免明文写入配置文件
+        printf '"%s":\n  username: "${ALIYUN_REGISTRY_USER}"\n  password: "${ALIYUN_REGISTRY_PASSWORD}"\n' "$ALIYUN_REGISTRY" > "$auth_file"
+
+        # 解析一行: [--platform=<os/arch>] <image> [<已同步的最终镜像名>]
         # 结果写入全局变量: LINE_TRIMMED LINE_PLATFORM LINE_IMAGE LINE_RECORD NONFLAG_COUNT LINE_OK
         parse_line() {
             local line="$1"
@@ -148,13 +122,15 @@ jobs:
             fi
         }
 
-        # 由镜像引用计算最终仓库名(含tag), 结果写入全局变量 TARGET_REPO
+        # 由镜像引用计算目标仓库名, 结果写入全局变量:
+        #   TARGET_BASE  不带 tag 的 前缀+镜像名
+        #   TARGET_REPO  带 tag 的 前缀+镜像名:tag (无 tag 时补 latest)
         # 规则: 去掉 registry 主机段, 路径第一段作为前缀, 最后一段作为 镜像:tag;
         #       前缀与镜像名相同或为 library 时省略前缀
         compute_target() {
             local ref="$1"
             local -a segs
-            local n start first last_seg image_name ns
+            local n start first last_seg name tag ns
             ref="${ref%%@*}"
             IFS='/' read -r -a segs <<< "$ref"
             n=${#segs[@]}
@@ -165,22 +141,55 @@ jobs:
                 start=0
             fi
             last_seg="${segs[$((n - 1))]}"
-            image_name="${last_seg%%:*}"
+            if [[ "$last_seg" == *:* ]]; then
+                name="${last_seg%%:*}"
+                tag="${last_seg##*:}"
+            else
+                name="$last_seg"
+                tag="latest"
+            fi
             ns=""
             if [[ $((n - start)) -ge 2 ]]; then
                 ns="${segs[$start]}"
             fi
-            if [[ "$ns" == "library" || "$ns" == "$image_name" ]]; then
+            if [[ "$ns" == "library" || "$ns" == "$name" ]]; then
                 ns=""
             fi
             if [[ -n "$ns" ]]; then
-                TARGET_REPO="${ns}_${last_seg}"
+                TARGET_BASE="${ns}_${name}"
             else
-                TARGET_REPO="${last_seg}"
+                TARGET_BASE="${name}"
+            fi
+            TARGET_REPO="${TARGET_BASE}:${tag}"
+        }
+
+        # 生成 image-syncer 使用的源引用: 无 tag 时补 :latest, 保留 digest
+        make_source_ref() {
+            local ref="$1"
+            if [[ "$ref" == *"@"* ]]; then
+                SOURCE_REF="$ref"
+            elif [[ "${ref##*/}" == *:* ]]; then
+                SOURCE_REF="$ref"
+            else
+                SOURCE_REF="${ref}:latest"
             fi
         }
 
-        # 第一遍: 计算每行最终仓库名, 检测不同镜像是否撞名
+        # 计算目标: 普通镜像 -> DEST_REPO=带tag, RECORD_NAME=带tag;
+        #           digest 镜像 -> DEST_REPO 不带tag(由 image-syncer 保留 digest), RECORD_NAME=repo@digest
+        compute_dest() {
+            local image="$1"
+            compute_target "$image"
+            if [[ "$image" == *"@"* ]]; then
+                DEST_REPO="$TARGET_BASE"
+                RECORD_NAME="${TARGET_BASE}@${image#*@}"
+            else
+                DEST_REPO="$TARGET_REPO"
+                RECORD_NAME="$TARGET_REPO"
+            fi
+        }
+
+        # 第一遍: 计算每行目标, 检测不同(镜像/平台)是否撞到同一个仓库名
         declare -A target_source
         while IFS= read -r line || [ -n "$line" ]; do
             if [[ "$line" =~ ^[[:space:]]*$ ]]; then
@@ -194,18 +203,19 @@ jobs:
                 echo "::error::无法解析 images.txt 行: $line"
                 exit 1
             fi
-            compute_target "$LINE_IMAGE"
-            if [[ -n "${target_source[$TARGET_REPO]}" ]]; then
-                if [[ "${target_source[$TARGET_REPO]}" != "$LINE_IMAGE" ]]; then
-                    echo "::error::目标仓库名冲突: '${target_source[$TARGET_REPO]}' 与 '$LINE_IMAGE' 都会生成 '$TARGET_REPO'"
+            compute_dest "$LINE_IMAGE"
+            key="${LINE_IMAGE}|${LINE_PLATFORM}"
+            if [[ -n "${target_source[$DEST_REPO]}" ]]; then
+                if [[ "${target_source[$DEST_REPO]}" != "$key" ]]; then
+                    echo "::error::目标仓库名冲突: '${target_source[$DEST_REPO]}' 与 '$key' 都会生成 '$DEST_REPO'"
                     exit 1
                 fi
             else
-                target_source[$TARGET_REPO]="$LINE_IMAGE"
+                target_source[$DEST_REPO]="$key"
             fi
         done < images.txt
 
-        # 第二遍: 拉取/打标签/推送, 成功后把最终镜像名回写到 images.txt
+        # 第二遍: 逐条用 image-syncer 从源 registry 直接复制到阿里云, 成功后回写最终镜像名
         tmp_file="$(mktemp "${PWD}/images.txt.XXXXXX")"
         failed=0
         while IFS= read -r line || [ -n "$line" ]; do
@@ -219,50 +229,53 @@ jobs:
             fi
 
             parse_line "$line"
-            compute_target "$LINE_IMAGE"
-            target_repo="$TARGET_REPO"
-            new_image="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/$target_repo"
+            compute_dest "$LINE_IMAGE"
+            make_source_ref "$LINE_IMAGE"
+            target_ref="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/$DEST_REPO"
+            printf '"%s": "%s"\n' "$SOURCE_REF" "$target_ref" > "$line_images"
 
-            pull_args=(pull --quiet)
+            rm -f "$syncer_log"
+            syncer_args=(--auth "$auth_file" --images "$line_images" --proc 5 --retries 3 --log "$syncer_log")
             if [[ -n "$LINE_PLATFORM" ]]; then
-                pull_args+=("--platform=$LINE_PLATFORM")
+                os="${LINE_PLATFORM%%/*}"
+                rest="${LINE_PLATFORM#*/}"
+                if [[ -n "$os" ]]; then
+                    syncer_args+=(--os "$os")
+                fi
+                if [[ "$rest" != "$LINE_PLATFORM" && -n "$rest" ]]; then
+                    arch="${rest%%/*}"
+                    if [[ -n "$arch" ]]; then
+                        syncer_args+=(--arch "$arch")
+                    fi
+                fi
             fi
-            pull_args+=("$LINE_IMAGE")
 
-            echo "docker pull ${LINE_PLATFORM:+--platform=$LINE_PLATFORM }$LINE_IMAGE"
-            if docker "${pull_args[@]}" \
-                && docker tag "$LINE_IMAGE" "$new_image" \
-                && docker push --quiet "$new_image"; then
-                # 去掉旧的记录 token, 再追加最终镜像名
+            echo "image-syncer ${SOURCE_REF} -> ${target_ref}${LINE_PLATFORM:+ (platform ${LINE_PLATFORM})}"
+            if image-syncer "${syncer_args[@]}"; then
                 if [[ $NONFLAG_COUNT -eq 2 ]]; then
                     line_prefix="$(printf '%s' "$LINE_TRIMMED" | sed -E 's/[[:space:]]+[^[:space:]]+$//')"
                 else
                     line_prefix="$LINE_TRIMMED"
                 fi
-                if [[ -n "$LINE_RECORD" && "$LINE_RECORD" != "$target_repo" ]]; then
-                    echo "更新记录: $LINE_RECORD -> $target_repo"
+                if [[ -n "$LINE_RECORD" && "$LINE_RECORD" != "$RECORD_NAME" ]]; then
+                    echo "更新记录: $LINE_RECORD -> $RECORD_NAME"
                 fi
-                printf '%s      %s\n' "$line_prefix" "$target_repo" >> "$tmp_file"
-                echo "记录最终镜像名: $target_repo"
+                printf '%s      %s\n' "$line_prefix" "$RECORD_NAME" >> "$tmp_file"
+                echo "记录最终镜像名: $RECORD_NAME"
             else
-                echo "::warning::同步失败，未记录: $LINE_IMAGE"
+                echo "::warning::同步失败，未记录: $SOURCE_REF"
+                if [[ -s "$syncer_log" ]]; then
+                    echo "----- image-syncer 日志（最后 30 行） -----"
+                    tail -n 30 "$syncer_log" || true
+                    echo "-------------------------------------------"
+                fi
                 printf '%s\n' "$line" >> "$tmp_file"
                 failed=$((failed + 1))
             fi
-
-            echo "开始清理磁盘空间"
-            echo "=============================================================================="
-            df -hT
-            echo "=============================================================================="
-            docker rmi "$LINE_IMAGE" 2>/dev/null || true
-            docker rmi "$new_image" 2>/dev/null || true
-            echo "磁盘空间清理完毕"
-            echo "=============================================================================="
-            df -hT
-            echo "=============================================================================="
         done < images.txt
         chmod 644 "$tmp_file" 2>/dev/null || true
         mv "$tmp_file" images.txt
+        rm -rf "$tmp_dir"
 
         if [[ $failed -gt 0 ]]; then
             echo "::error::$failed 个镜像同步失败"
