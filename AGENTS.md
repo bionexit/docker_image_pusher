@@ -26,7 +26,7 @@ Each non-blank, non-comment line is an image spec; the workflow syncs it registr
   - More than two non-flag tokens is a parse error.
 - Custom registries are supported (Docker Hub, gcr.io, ghcr.io, k8s.gcr.io, etc.), anonymously unless auth is configured. Tags default to `latest` if omitted (added explicitly so `image-syncer` does not copy every tag).
 - `@sha256:` digests are stripped for the target name; the digest is still used for the sync (the target is then pushed by digest, not tag).
-- `--platform=<os/arch>` filters the synced architecture via `image-syncer --os/--arch` (single arch). When omitted, all architectures in the source manifest are copied. The flag must precede the image token and never changes the target name.
+- `--platform=<os/arch>` filters the synced architecture via `image-syncer --os/--arch` (single arch). When omitted it defaults to `linux/amd64`; copying a whole multi-arch index can include OCI attestation/empty manifests (`application/vnd.oci.empty.v1+json`) that Aliyun ACR rejects. The flag must precede the image token and never changes the target name.
 
 ## Push-target naming (do not break)
 Target: `$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/<prefix><image>:<tag>` (always includes a tag; `:latest` is added when the source has none).

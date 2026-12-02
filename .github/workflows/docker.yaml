@@ -251,22 +251,23 @@ jobs:
             printf '"%s": "%s"\n' "$SOURCE_REF" "$target_ref" > "$line_images"
 
             rm -f "$syncer_log"
+            # 默认只同步 linux/amd64; 避免复制整个多架构 index 时带上 ACR 不支持的
+            # OCI attestation/empty manifest (application/vnd.oci.empty.v1+json)
+            effective_platform="${LINE_PLATFORM:-linux/amd64}"
             syncer_args=(--auth "$auth_file" --images "$line_images" --proc 5 --retries 3 --log "$syncer_log")
-            if [[ -n "$LINE_PLATFORM" ]]; then
-                os="${LINE_PLATFORM%%/*}"
-                rest="${LINE_PLATFORM#*/}"
-                if [[ -n "$os" ]]; then
-                    syncer_args+=(--os "$os")
-                fi
-                if [[ "$rest" != "$LINE_PLATFORM" && -n "$rest" ]]; then
-                    arch="${rest%%/*}"
-                    if [[ -n "$arch" ]]; then
-                        syncer_args+=(--arch "$arch")
-                    fi
+            os="${effective_platform%%/*}"
+            rest="${effective_platform#*/}"
+            if [[ -n "$os" ]]; then
+                syncer_args+=(--os "$os")
+            fi
+            if [[ "$rest" != "$effective_platform" && -n "$rest" ]]; then
+                arch="${rest%%/*}"
+                if [[ -n "$arch" ]]; then
+                    syncer_args+=(--arch "$arch")
                 fi
             fi
 
-            echo "image-syncer ${SOURCE_REF} -> ${target_ref}${LINE_PLATFORM:+ (platform ${LINE_PLATFORM})}"
+            echo "image-syncer ${SOURCE_REF} -> ${target_ref} (platform ${effective_platform})"
             if image-syncer "${syncer_args[@]}"; then
                 if [[ $NONFLAG_COUNT -eq 2 ]]; then
                     line_prefix="$(printf '%s' "$LINE_TRIMMED" | sed -E 's/[[:space:]]+[^[:space:]]+$//')"

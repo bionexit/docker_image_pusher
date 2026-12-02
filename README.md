@@ -69,7 +69,7 @@ alpine 即 阿里云中显示的镜像名<br>
 
 ### 多架构
 需要在images.txt中用 --platform=xxxxx指定镜像架构
-指定后只同步该架构（image-syncer 的 --os/--arch 过滤）；不指定时同步源镜像的全部架构
+指定后只同步该架构（image-syncer 的 --os/--arch 过滤）；不指定时默认 linux/amd64（避免整个多架构 index 里的 OCI attestation 被阿里云 ACR 拒绝）
 --platform 不会改变镜像名字
 
 ### 镜像命名
