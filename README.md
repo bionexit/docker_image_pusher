@@ -44,6 +44,7 @@ ALIYUN_NAME_SPACE,ALIYUN_REGISTRY_USER，ALIYUN_REGISTRY_PASSWORD，ALIYUN_REGIS
 可添加 --platform=xxxxx 的参数指定镜像架构<br>
 可使用 k8s.gcr.io/kube-state-metrics/kube-state-metrics 格式指定私库<br>
 可使用 #开头作为注释<br>
+同步成功后，程序会在该行末尾自动追加最终镜像名（第二个非注释字段），请不要在行尾手动添加其它内容<br>
 ![](doc/images.png)
 文件提交后，自动进入Github Action构建
 
@@ -61,18 +62,23 @@ alpine 即 阿里云中显示的镜像名<br>
 
 ### 多架构
 需要在images.txt中用 --platform=xxxxx手动指定镜像架构
-指定后的架构会以前缀的形式放在镜像名字前面
-![](doc/多架构.png)
+--platform 只影响拉取的架构，不会再改变镜像名字
 
-### 镜像重名
-程序自动判断是否存在名称相同, 但是属于不同命名空间的情况。
-如果存在，会把命名空间作为前缀加在镜像名称前。
+### 镜像命名
+所有镜像都推送到同一个 ALIYUN_NAME_SPACE 命名空间下。
+程序会把上游镜像地址里的命名空间作为前缀加到镜像名前（前缀与镜像名相同、或为 library 时省略）。
 例如:
 ```
-xhofe/alist
-xiaoyaliu/alist
+docker.getcollate.io/openmetadata/ingestion:2.1.0  ->  openmetadata_ingestion:2.1.0
+certbot/certbot                                     ->  certbot
+nginx                                               ->  nginx
 ```
-![](doc/镜像重名.png)
+
+### 同步结果回写
+每个镜像同步成功后，程序会在 images.txt 对应行末尾记录最终镜像名，并自动提交回 main。例如:
+```
+docker.getcollate.io/openmetadata/ingestion:2.1.0      openmetadata_ingestion:2.1.0
+```
 
 ### 定时执行
 修改/.github/workflows/docker.yaml文件
