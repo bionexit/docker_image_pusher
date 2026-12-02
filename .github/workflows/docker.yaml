@@ -20,9 +20,20 @@ jobs:
     name: Pull
     runs-on: ubuntu-latest
     steps:
-    - name: Before freeing up disk space
+    - name: Report and clean disk before maximize
       run: |
         echo "Before freeing up disk space"
+        echo "=============================================================================="
+        df -hT
+        echo "=============================================================================="
+        echo "Top-level disk usage under /:"
+        sudo du -xhd1 / 2>/dev/null | sort -h | tail -20 || true
+        echo "Top-level disk usage under /home/runner:"
+        sudo du -xhd1 /home/runner 2>/dev/null | sort -h | tail -20 || true
+        echo "Cleaning safe caches..."
+        sudo journalctl --vacuum-size=50M 2>/dev/null || true
+        sudo apt-get clean 2>/dev/null || true
+        sudo docker image prune --all --force 2>/dev/null || true
         echo "=============================================================================="
         df -hT
         echo "=============================================================================="
@@ -32,7 +43,8 @@ jobs:
       uses: easimon/maximize-build-space@master
       with:
 
-        root-reserve-mb: 2048
+        # root 盘只为 runner 自身日志/临时文件预留 10GB（docker 镜像在 buildlv 上）
+        root-reserve-mb: 10240
         swap-size-mb: 128
         remove-dotnet: 'true'
         remove-haskell: 'true'
@@ -211,7 +223,7 @@ jobs:
             target_repo="$TARGET_REPO"
             new_image="$ALIYUN_REGISTRY/$ALIYUN_NAME_SPACE/$target_repo"
 
-            pull_args=(pull)
+            pull_args=(pull --quiet)
             if [[ -n "$LINE_PLATFORM" ]]; then
                 pull_args+=("--platform=$LINE_PLATFORM")
             fi
@@ -220,7 +232,7 @@ jobs:
             echo "docker pull ${LINE_PLATFORM:+--platform=$LINE_PLATFORM }$LINE_IMAGE"
             if docker "${pull_args[@]}" \
                 && docker tag "$LINE_IMAGE" "$new_image" \
-                && docker push "$new_image"; then
+                && docker push --quiet "$new_image"; then
                 # 去掉旧的记录 token, 再追加最终镜像名
                 if [[ $NONFLAG_COUNT -eq 2 ]]; then
                     line_prefix="$(printf '%s' "$LINE_TRIMMED" | sed -E 's/[[:space:]]+[^[:space:]]+$//')"
