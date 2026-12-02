@@ -277,8 +277,8 @@ jobs:
                 if [[ -n "$LINE_RECORD" && "$LINE_RECORD" != "$RECORD_NAME" ]]; then
                     echo "更新记录: $LINE_RECORD -> $RECORD_NAME"
                 fi
-                printf '%s      %s\n' "$line_prefix" "$RECORD_NAME" >> "$tmp_file"
-                echo "记录最终镜像名: $RECORD_NAME"
+                printf '# %s      %s\n' "$line_prefix" "$RECORD_NAME" >> "$tmp_file"
+                echo "记录最终镜像名并注释该行: $RECORD_NAME"
             else
                 echo "::warning::同步失败，未记录: $SOURCE_REF"
                 if [[ -s "$syncer_log" ]]; then
@@ -309,5 +309,5 @@ jobs:
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git add images.txt
-        git commit -m "chore: record synced image names [skip ci]"
+        git commit -m "chore: record and comment out synced images [skip ci]"
         git push origin "HEAD:${GITHUB_REF_NAME:-main}"

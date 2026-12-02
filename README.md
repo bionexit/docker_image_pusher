@@ -83,9 +83,9 @@ nginx                                               ->  nginx
 ```
 
 ### 同步结果回写
-每个镜像同步成功后，程序会在 images.txt 对应行末尾记录最终镜像名，并自动提交回 main。例如:
+每个镜像同步成功后，程序会在该行前加 `#` 注释掉，并在行末记录最终镜像名，然后自动提交回 main；失败的镜像保持未注释以便下次重试。例如:
 ```
-docker.getcollate.io/openmetadata/ingestion:2.1.0      openmetadata_ingestion:2.1.0
+# docker.getcollate.io/openmetadata/ingestion:2.1.0      openmetadata_ingestion:2.1.0
 ```
 
 ### 定时执行

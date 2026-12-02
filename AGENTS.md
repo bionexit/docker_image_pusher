@@ -11,7 +11,7 @@ A GitHub Actions-only tool that mirrors Docker images from upstream registries i
 ## How changes ship
 - Workflow runs on `push` to `main` and `workflow_dispatch` only; other branches do not trigger it.
 - Editing `images.txt` and pushing to `main` is the normal way to publish images. There is no local build or test command to run.
-- After a successful run the workflow appends/updates each line's final target name and auto-commits `images.txt` back to the branch with `[skip ci]` (needs `permissions: contents: write`).
+- After a successful sync the workflow comments the source line out (`# `), appends/updates its final target name, and auto-commits `images.txt` back to the branch with `[skip ci]` (needs `permissions: contents: write`). Commented lines are skipped on later runs; failed lines stay active.
 - Requires four repo secrets: `ALIYUN_REGISTRY`, `ALIYUN_NAME_SPACE`, `ALIYUN_REGISTRY_USER`, `ALIYUN_REGISTRY_PASSWORD`.
 - Optional `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN` (Docker Hub Personal Access Token) raise Docker Hub pull limits. They are applied to `docker.io`, `registry-1.docker.io`, and `docker.getcollate.io` (which uses Docker Hub auth). Without them, public Docker Hub images can fail with `toomanyrequests`.
 - To verify a change, either push to `main`/dispatch the `Docker` workflow, or replicate the bash loop locally with `image-syncer` and the same env vars. Do not claim success without an Action run or an actual registry-to-registry sync.
