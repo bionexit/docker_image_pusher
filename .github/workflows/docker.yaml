@@ -63,11 +63,23 @@ jobs:
                 exit 1
             fi
         done
+        trim() {
+            local value="$1"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            printf '%s' "$value"
+        }
+        ALIYUN_REGISTRY="$(trim "$ALIYUN_REGISTRY")"
+        ALIYUN_REGISTRY_USER="$(trim "$ALIYUN_REGISTRY_USER")"
+        ALIYUN_REGISTRY_PASSWORD="$(trim "$ALIYUN_REGISTRY_PASSWORD")"
         if [[ "$ALIYUN_REGISTRY" == *"://"* || "$ALIYUN_REGISTRY" == */* ]]; then
             echo "::error::ALIYUN_REGISTRY must be a bare registry host like registry.cn-hangzhou.aliyuncs.com, without scheme or path"
             exit 1
         fi
-        echo "ALIYUN_REGISTRY length: ${#ALIYUN_REGISTRY}"
+        if [[ "$ALIYUN_REGISTRY_PASSWORD" =~ [[:space:]] ]]; then
+            echo "::error::ALIYUN_REGISTRY_PASSWORD contains internal whitespace; please re-enter the Aliyun ACR password"
+            exit 1
+        fi
         case "$ALIYUN_REGISTRY" in
             registry.cn-beijing.aliyuncs.com) echo "ALIYUN_REGISTRY region: cn-beijing" ;;
             registry.cn-hangzhou.aliyuncs.com) echo "ALIYUN_REGISTRY region: cn-hangzhou" ;;
@@ -75,13 +87,6 @@ jobs:
         esac
         echo "ALIYUN_REGISTRY_USER length: ${#ALIYUN_REGISTRY_USER}"
         echo "ALIYUN_REGISTRY_PASSWORD length: ${#ALIYUN_REGISTRY_PASSWORD}"
-        for value_name in ALIYUN_REGISTRY ALIYUN_REGISTRY_USER ALIYUN_REGISTRY_PASSWORD; do
-            if [[ "${!value_name}" =~ [[:space:]] ]]; then
-                echo "$value_name contains whitespace"
-            else
-                echo "$value_name has no whitespace"
-            fi
-        done
         printf '%s' "$ALIYUN_REGISTRY_PASSWORD" | docker login --username "$ALIYUN_REGISTRY_USER" --password-stdin "$ALIYUN_REGISTRY"
         # 数据预处理,判断镜像是否重名
         declare -A duplicate_images
