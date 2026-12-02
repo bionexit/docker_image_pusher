@@ -76,7 +76,7 @@
 #docker.io/mysql:8.0.43
 
 #dify 1.10.1
-certbot/certbot      certbot:latest
+#certbot/certbot      certbot:latest
 # docker.elastic.co/elasticsearch/elasticsearch:8.14.3
 # docker.elastic.co/kibana/kibana:8.14.3
 # downloads.unstructured.io/unstructured-io/unstructured-api:latest
@@ -107,7 +107,7 @@ certbot/certbot      certbot:latest
 #semitechnologies/weaviate:1.27.0
 #docker.io/searxng/searxng:latest
 #homeassistant/home-assistant:2026.2.0.dev202601200249 --platform linux/arm64 homeassistant/home-assistant:2026.2.0.dev202601200249
-docker.getcollate.io/openmetadata/db:2.1.0      openmetadata_db:2.1.0
-docker.elastic.co/elasticsearch/elasticsearch:9.3.0      elasticsearch:9.3.0
-docker.getcollate.io/openmetadata/server:2.1.0      openmetadata_server:2.1.0
-docker.getcollate.io/openmetadata/ingestion:2.1.0      openmetadata_ingestion:2.1.0
+#docker.getcollate.io/openmetadata/db:2.1.0      openmetadata_db:2.1.0
+#docker.elastic.co/elasticsearch/elasticsearch:9.3.0      elasticsearch:9.3.0
+#docker.getcollate.io/openmetadata/server:2.1.0      openmetadata_server:2.1.0
+#docker.getcollate.io/openmetadata/ingestion:2.1.0      openmetadata_ingestion:2.1.0
